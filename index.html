@@ -254,6 +254,9 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   border-bottom: 1px solid rgba(242, 238, 230, .1);
 }
 .row .lab { font-size: 1.05rem; }
+.row label.lab { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.row label.lab input { width: 22px; height: 22px; margin: 0; accent-color: #ff5a1f; }
+.row.off .val { opacity: .35; }
 .row .val {
   font-variant-numeric: tabular-nums;
   font-size: 1.2rem;
@@ -360,8 +363,8 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
         <button type="button" data-k="rounds" data-d="1" aria-label="More rounds">+</button>
       </span>
     </div>
-    <div class="row">
-      <span class="lab">First jump</span>
+    <div class="row" id="r-opener">
+      <label class="lab"><input type="checkbox" id="c-opener" checked> First jump</label>
       <span class="val" id="v-opener">60 s</span>
       <span class="step">
         <button type="button" data-k="opener" data-d="-1" aria-label="Shorter first jump">&minus;</button>
@@ -404,7 +407,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 <script>
 (function () {
   var LEAD = 3;
-  var DEFAULTS = { rounds: 5, opener: 60, work: 45, rest: 15, sound: 'mix' };
+  var DEFAULTS = { rounds: 5, opener: 60, work: 45, rest: 15, sound: 'mix', diff: true };
   var SOUND_NOTE = {
     mix: 'Your music keeps playing. Needs the ring switch on, or you hear nothing.',
     solo: 'Cues always sound, ring switch or not, but your music stops while you jump.'
@@ -435,14 +438,14 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
     return Math.min(L[1], Math.max(L[0], n));
   }
   function loadCfg() {
-    var out = { rounds: DEFAULTS.rounds, opener: DEFAULTS.opener, work: DEFAULTS.work, rest: DEFAULTS.rest, sound: DEFAULTS.sound };
+    var out = { rounds: DEFAULTS.rounds, opener: DEFAULTS.opener, work: DEFAULTS.work, rest: DEFAULTS.rest, sound: DEFAULTS.sound, diff: DEFAULTS.diff };
     try {
       var raw = localStorage.getItem(STORE);
       if (raw) {
         var o = JSON.parse(raw);
         for (var k in out) {
           if (!o || o[k] == null) continue;
-          out[k] = k === 'sound' ? (o[k] === 'solo' ? 'solo' : 'mix') : clampVal(k, o[k]);
+          out[k] = k === 'sound' ? (o[k] === 'solo' ? 'solo' : 'mix') : k === 'diff' ? o[k] !== false : clampVal(k, o[k]);
         }
       }
     } catch (e) {}
@@ -452,6 +455,8 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
     try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch (e) {}
   }
   var cfg = loadCfg();
+  // First jump length: its own time, or the same as every other jump when unticked.
+  function firstJump() { return cfg.diff ? cfg.opener : cfg.work; }
 
   // ---- Timeline, rebuilt whenever the settings change
 
@@ -460,7 +465,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   function build() {
     phases = [{ k: 'ready', d: LEAD, r: -1 }];
     for (var i = 0; i < cfg.rounds; i++) {
-      phases.push({ k: 'jump', d: i === 0 ? cfg.opener : cfg.work, r: i });
+      phases.push({ k: 'jump', d: i === 0 ? firstJump() : cfg.work, r: i });
       if (i < cfg.rounds - 1) phases.push({ k: 'rest', d: cfg.rest, r: i });
     }
     var acc = 0;
@@ -667,7 +672,8 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
       body.dataset.phase = 'idle';
       phaseEl.textContent = 'Ready';
       setCount(fmt(WORKOUT));
-      hintEl.textContent = cfg.rounds === 1 ? dur(cfg.opener) + ' jump, single round.'
+      hintEl.textContent = cfg.rounds === 1 ? dur(firstJump()) + ' jump, single round.'
+        : !cfg.diff ? cfg.work + ' s jump / ' + cfg.rest + ' s rest.'
         : dur(cfg.opener) + ' jump, then ' + cfg.rest + ' s rest / ' + cfg.work + ' s jump.';
       roundEl.textContent = rounds(cfg.rounds);
       goBtn.textContent = 'Start';
@@ -869,7 +875,9 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
   function syncSheet() {
     $('v-rounds').textContent = cfg.rounds;
-    $('v-opener').textContent = cfg.opener + ' s';
+    $('v-opener').textContent = cfg.diff ? cfg.opener + ' s' : 'Same';
+    $('c-opener').checked = cfg.diff;
+    $('r-opener').classList.toggle('off', !cfg.diff);
     $('v-work').textContent = cfg.work + ' s';
     $('v-rest').textContent = cfg.rest + ' s';
     totalEl.textContent = 'Total ' + fmt(WORKOUT);
@@ -879,7 +887,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
     });
     Array.prototype.forEach.call(sheet.querySelectorAll('.step button'), function (b) {
       var k = b.dataset.k, d = Number(b.dataset.d), L = LIMITS[k];
-      b.disabled = d < 0 ? cfg[k] <= L[0] : cfg[k] >= L[1];
+      b.disabled = (k === 'opener' && !cfg.diff) || (d < 0 ? cfg[k] <= L[0] : cfg[k] >= L[1]);
     });
     syncPresets();
   }
@@ -916,6 +924,10 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
       cfg.sound = b.dataset.sound;
       saveCfg(); dropCtx(); syncSheet();
     });
+  });
+  $('c-opener').addEventListener('change', function () {
+    cfg.diff = this.checked;
+    saveCfg(); build(); render(); syncSheet();
   });
   Array.prototype.forEach.call(sheet.querySelectorAll('.step button'), function (b) {
     b.addEventListener('click', function () {
