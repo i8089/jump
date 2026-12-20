@@ -950,7 +950,14 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   } catch (e) {}
 
   if ('serviceWorker' in navigator) {
-    try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
+    try {
+      // A new release takes over a moment after launch. Reload to show it, unless a workout is under way.
+      var hadWorker = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (hadWorker && state === 'idle' && sheet.hidden) location.reload();
+      });
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    } catch (e) {}
   }
 })();
 </script>
